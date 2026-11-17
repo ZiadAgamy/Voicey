@@ -22,7 +22,9 @@ if (!token) {
 
 loadLocales();
 
-const client = new Client();
+const client = await Client.fromDiscovery(
+  new URL(process.env.FLUXER_API_BASE).origin
+);
 
 initVoiceState(client);
 
