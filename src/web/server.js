@@ -510,6 +510,8 @@ export function startWebDashboard(client) {
 
       saveSetup(guildId, {
         categoryId: category?.id ?? null,
+        // Only a category Voicey created itself may be deleted by !delete-setup.
+        categoryOwned: mode !== 'existing',
         joinChannelId: joinChannel.id,
         dashboardChannelId: messageId ? announce.id : null,
         dashboardMessageId: messageId,

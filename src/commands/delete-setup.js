@@ -65,9 +65,10 @@ export default {
         deleteTempChannel(row.channel_id);
       }
 
-      // 2) the "Join to Create" channel, then the category Voicey made
+      // 2) the "Join to Create" channel, then the category only when Voicey made it
+      //    (the dashboard's "existing" mode points category_id at the admin's own category)
       await removeChannel(client, settings?.join_channel_id);
-      await removeChannel(client, settings?.category_id);
+      if (settings?.category_owned) await removeChannel(client, settings?.category_id);
 
       // 3) the "setup complete" message, which now points at a deleted channel
       if (settings?.dashboard_channel_id && settings?.dashboard_message_id) {

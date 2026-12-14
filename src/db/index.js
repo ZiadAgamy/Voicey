@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS guild_settings (
   language        TEXT NOT NULL DEFAULT 'en',
   prefix          TEXT NOT NULL DEFAULT '!',
   category_id     TEXT,
+  category_owned  INTEGER NOT NULL DEFAULT 0,
   join_channel_id TEXT,
   dashboard_channel_id TEXT,
   dashboard_message_id TEXT,
@@ -83,6 +84,7 @@ for (const statement of [
   `ALTER TABLE guild_settings ADD COLUMN deletion_delay INTEGER NOT NULL DEFAULT 60`,
   `ALTER TABLE guild_settings ADD COLUMN name_template TEXT NOT NULL DEFAULT '🔊 {user}''s Channel'`,
   `ALTER TABLE temp_channels ADD COLUMN empty_since INTEGER`,
+  `ALTER TABLE guild_settings ADD COLUMN category_owned INTEGER NOT NULL DEFAULT 0`,
 ]) {
   try {
     db.exec(statement);
@@ -144,20 +146,33 @@ export function clearWelcomeSent(guildId) {
   db.prepare('UPDATE guild_settings SET welcome_sent_at = NULL WHERE guild_id = ?').run(guildId);
 }
 
-export function saveSetup(guildId, { categoryId, joinChannelId, dashboardChannelId, dashboardMessageId }) {
+export function saveSetup(guildId, {
+  categoryId,
+  categoryOwned = false,
+  joinChannelId,
+  dashboardChannelId,
+  dashboardMessageId,
+}) {
   ensureGuild(guildId);
   db.prepare(
     `UPDATE guild_settings
-     SET category_id = ?, join_channel_id = ?, dashboard_channel_id = ?, dashboard_message_id = ?
+     SET category_id = ?, category_owned = ?, join_channel_id = ?, dashboard_channel_id = ?, dashboard_message_id = ?
      WHERE guild_id = ?`,
-  ).run(categoryId, joinChannelId, dashboardChannelId, dashboardMessageId, guildId);
+  ).run(
+    categoryId,
+    categoryOwned ? 1 : 0,
+    joinChannelId,
+    dashboardChannelId,
+    dashboardMessageId,
+    guildId,
+  );
 }
 
 /** Forget the Join-to-Create setup for a guild (keeps its language). */
 export function clearSetup(guildId) {
   db.prepare(
     `UPDATE guild_settings
-     SET category_id = NULL, join_channel_id = NULL,
+     SET category_id = NULL, category_owned = 0, join_channel_id = NULL,
          dashboard_channel_id = NULL, dashboard_message_id = NULL
      WHERE guild_id = ?`,
   ).run(guildId);

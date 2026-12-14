@@ -75,6 +75,7 @@ export default {
 
       saveSetup(guild.id, {
         categoryId: category.id,
+        categoryOwned: true,
         joinChannelId: joinChannel.id,
         dashboardChannelId: message.channelId,
         dashboardMessageId: dashboard?.id ?? null,
