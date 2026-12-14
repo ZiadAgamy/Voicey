@@ -65,13 +65,107 @@ export function describeError(err) {
   );
 }
 
+// ---------------- move diagnostics ----------------
+//
+// A move into a room can be refused for three reasons that the guild-level
+// Move Members permission cannot see: the room's own overwrites, the member's
+// highest role sitting at or above Voicey's, or the member being an
+// administrator. Work out which one it is before trying, so the log and the
+// "join manually" notice say something useful instead of a repeated 403.
+
+function topRoleOf(member) {
+  const roles = member?.roles?.cache;
+
+  if (!roles || typeof roles.values !== 'function') return null;
+
+  let top = null;
+
+  for (const role of roles.values()) {
+    const position = Number(role?.position);
+
+    if (!Number.isFinite(position)) continue;
+
+    if (!top || position > top.position) {
+      top = { position, name: role?.name ?? null };
+    }
+  }
+
+  return top;
+}
+
+/**
+ * Which of the three move conditions blocks this move, as one plain line.
+ * Cache-only. Returns null when nothing in the cache blocks it.
+ */
+export function describeMoveBlock(guild, userId, channelId) {
+  if (!channelId) return null;
+
+  const member = guild.members.get(userId) ?? null;
+  const bot = guild.members.me ?? null;
+
+  if (member?.permissions?.has?.(PermissionFlags.Administrator)) {
+    return 'that member is an administrator, and Fluxer does not let a bot move an administrator.';
+  }
+
+  const memberTop = topRoleOf(member);
+  const botTop = topRoleOf(bot);
+
+  if (memberTop && memberTop.position > 0 && (!botTop || memberTop.position >= botTop.position)) {
+    const memberRole = memberTop.name ? ` (${memberTop.name})` : '';
+    const botRole = botTop?.name ? ` (${botTop.name})` : '';
+
+    return `that member's highest role${memberRole} is not below Voicey's highest role${botRole}, so the server's role order blocks the move.`;
+  }
+
+  const channel =
+    guild.channels?.get?.(channelId) ??
+    guild.client?.channels?.get?.(channelId) ??
+    null;
+
+  if (bot && channel && typeof bot.permissionsIn === 'function') {
+    let permissions = null;
+
+    try {
+      permissions = bot.permissionsIn(channel);
+    } catch {
+      permissions = null;
+    }
+
+    if (permissions) {
+      const missing = [];
+
+      if (permissions.has(PermissionFlags.ViewChannel) !== true) missing.push('View Channel');
+      if (permissions.has(PermissionFlags.Connect) !== true) missing.push('Connect');
+
+      if (missing.length) {
+        const name = channel.toString?.() ?? `<#${channelId}>`;
+
+        return `Voicey is missing ${missing.join(' and ')} in ${name}, so that room's permissions block the move.`;
+      }
+    }
+  }
+
+  return null;
+}
+
 export async function moveMember(guild, userId, channelId) {
   if (guild.ownerId === userId) return false;
+
+  const target = channelId ? ` to ${channelId}` : '';
+  const block = describeMoveBlock(guild, userId, channelId);
+
+  if (block) {
+    console.warn(`[Voicey] Did not move ${userId}${target}: ${block}`);
+
+    return false;
+  }
 
   const connectionId = getUserConnectionId(guild.id, userId);
   const attempts = connectionId
     ? [undefined, connectionId]
     : [undefined];
+
+  let lastError = null;
 
   for (const connection of attempts) {
     const member =
@@ -94,11 +188,16 @@ export async function moveMember(guild, userId, channelId) {
 
       return true;
     } catch (err) {
-      console.warn(
-        `[Voicey] Failed to move ${userId} to ${channelId}${connection ? ` (connection ${connection})` : ''}:`,
-        describeError(err),
-      );
+      lastError = err;
     }
+  }
+
+  // One line per failed move, not one per attempt.
+  if (lastError) {
+    console.warn(
+      `[Voicey] Failed to move ${userId}${target}:`,
+      describeError(lastError),
+    );
   }
 
   return false;
@@ -288,11 +387,18 @@ async function createChannelForUser(
 
     await joinChannel?.send?.({ embeds: [joinNotice] }).catch(() => {});
   } else {
-    let moved = await moveMember(guild, userId, channel.id);
+    // Check the three move conditions first: a blocked move is reported once
+    // with its cause instead of being retried into three identical warnings.
+    const block = describeMoveBlock(guild, userId, channel.id);
+    let moved = false;
 
-    if (!moved) {
-      await new Promise((resolve) => setTimeout(resolve, 350));
+    if (!block) {
       moved = await moveMember(guild, userId, channel.id);
+
+      if (!moved) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        moved = await moveMember(guild, userId, channel.id);
+      }
     }
 
     if (!moved) {
@@ -301,8 +407,9 @@ async function createChannelForUser(
         .setDescription(
           `Your temporary channel ${
             channel.toString?.() ?? `<#${channel.id}>`
-          } is ready, but Voicey could not move you automatically. ` +
-          `Please join it manually.`,
+          } is ready, but Voicey could not move you automatically.` +
+          (block ? `\n\n${block}` : '') +
+          `\n\nPlease join it manually.`,
         )
         .setColor(0x4641d9);
 
