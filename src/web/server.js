@@ -328,7 +328,8 @@ export function startWebDashboard(client) {
       id: req.session.userId,
       username: req.session.username,
       avatarUrl: userAvatarUrl(req.session.userId, req.session.avatar),
-      inviteUrl: `https://web.fluxer.app/oauth2/authorize?client_id=${encodeURIComponent(clientId)}&scope=bot&permissions=${encodeURIComponent(process.env.INVITE_PERMISSIONS || '18014398862969936')}`,
+      // 18014398862969937 includes Create Invite (bit 0), which `!invite` needs.
+      inviteUrl: `https://web.fluxer.app/oauth2/authorize?client_id=${encodeURIComponent(clientId)}&scope=bot&permissions=${encodeURIComponent(process.env.INVITE_PERMISSIONS || '18014398862969937')}`,
       botName: client.user?.username ?? 'Voicey',
       bot: globalIdentity(),
     });

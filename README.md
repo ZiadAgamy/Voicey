@@ -6,7 +6,7 @@
 
 **An easy-to-create temporary voice channel bot** that comes with easy setup, channel management, and dashboard.
 
-[![Invite Bot](https://img.shields.io/badge/Invite-Voicey%20On%20Fluxer-4641d9?style=for-the-badge)](https://fluxer.com/oauth2/authorize?client_id=1553833004374175744&scope=bot&permissions=18014398862969936) [![Support Guild](https://img.shields.io/badge/Support-Voicey%20Guild-4641d9?style=for-the-badge)](https://fluxer.gg/JHqdSzV4) [![Website](https://img.shields.io/badge/Website-voicey.bot-4641d9?style=for-the-badge)](https://voicey.bot)
+[![Invite Bot](https://img.shields.io/badge/Invite-Voicey%20On%20Fluxer-4641d9?style=for-the-badge)](https://fluxer.com/oauth2/authorize?client_id=1553833004374175744&scope=bot&permissions=18014398862969937) [![Support Guild](https://img.shields.io/badge/Support-Voicey%20Guild-4641d9?style=for-the-badge)](https://fluxer.gg/JHqdSzV4) [![Website](https://img.shields.io/badge/Website-voicey.bot-4641d9?style=for-the-badge)](https://voicey.bot)
 
 </div>
 
