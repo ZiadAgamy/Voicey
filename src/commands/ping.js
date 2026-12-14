@@ -4,11 +4,14 @@ import { performance } from 'node:perf_hooks';
 const STATUS_API_URL =
   process.env.STATUS_API_URL || 'https://status.voicey.bot/api/status'; //You API status link should be on the '.env' file.
 
-async function getDashboardPing() {
+// The status API is optional and can be slow, so it gets a short budget of its own.
+const DASHBOARD_PING_TIMEOUT_MS = 2000;
+
+async function getDashboardPing(timeoutMs = DASHBOARD_PING_TIMEOUT_MS) {
   try {
     const response = await fetch(STATUS_API_URL, {
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     if (!response.ok) return null;
@@ -30,17 +33,37 @@ export default {
   async execute({ message }) {
     const start = performance.now();
 
+    // Kick the dashboard check off first so it runs while the reply is in flight.
+    const dashboardPingPromise = getDashboardPing();
+
     const initialEmbed = new EmbedBuilder()
       .setTitle('🏓 Pong!')
       .setDescription('Checking Voicey latency...')
       .setColor(0x4641d9);
 
-    const pongMessage = await message.reply({
-      embeds: [initialEmbed],
-    });
+    let pongMessage = null;
+
+    try {
+      pongMessage = await message.reply({
+        embeds: [initialEmbed],
+      });
+    } catch (err) {
+      // A slow REST call must not turn !ping into "Something went wrong".
+      console.warn('[Voicey] !ping could not send its reply:', err?.message ?? err);
+
+      return;
+    }
 
     const responsePing = Math.round(performance.now() - start);
-    const dashboardPing = await getDashboardPing();
+
+    // getDashboardPing never throws, and the race caps how long a slow or stuck
+    // status API can hold the edit. The number is best-effort either way.
+    const dashboardPing = await Promise.race([
+      dashboardPingPromise,
+      new Promise((resolve) => {
+        setTimeout(() => resolve(null), DASHBOARD_PING_TIMEOUT_MS);
+      }),
+    ]);
 
     const finalEmbed = new EmbedBuilder()
       .setTitle('🏓 Pong!')
@@ -58,8 +81,13 @@ export default {
         text: 'Voicey • Latency Diagnostics',
       });
 
-    return pongMessage.edit({
-      embeds: [finalEmbed],
-    });
+    try {
+      await pongMessage.edit({
+        embeds: [finalEmbed],
+      });
+    } catch (err) {
+      // The reply already went out; a failed edit leaves the initial embed in place.
+      console.warn('[Voicey] !ping could not edit its reply:', err?.message ?? err);
+    }
   },
 };
