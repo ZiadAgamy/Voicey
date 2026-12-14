@@ -74,6 +74,7 @@
   "invite.success": "Einladung wurde zu {user} gesendet.",
   "invite.dm_sent": "{inviter} hat dich zu seinen Sprachkanal eingeladen: {channel}",
   "invite.dm_failed": "Kann {user} nicht erreichen — seine DM's sind geschlossen. Anstelle hier der Link: {link}",
+  "invite.no_create_permission": "Ich konnte keinen Einladungslink erstellen, weil Voicey hier **Create Invite** fehlt. {user} wurde stattdessen im Kanal erwähnt. Ein Server-Admin kann **Create Invite** in den Server-Einstellungen für Voiceys Rolle freigeben.",
   "delete.confirm": "Reagiere mit {success} um die Löschung zu bestätigen, oder {error} um abzubrechen.",
   "delete.success": "Channel gelöscht. Danke das du Voicey nutzt!",
   "delete.cancelled": "Löschung abgebrochen.",

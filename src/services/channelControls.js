@@ -191,9 +191,19 @@ export async function invite(ctx, targetId) {
   try {
     const dm = await targetMember.user.createDM?.();
     await dm?.send?.(dmText);
+
+    // Servers that added Voicey before the invite mask included Create Invite keep
+    // the old grant, so say what to change instead of passing off a mention as an invite.
+    if (!inviteUrl) {
+      await reply(ctx, error(ctx, 'invite.no_create_permission', {
+        user: `<@${targetId}>`,
+      }));
+      return;
+    }
+
     await reply(ctx, success(ctx, 'invite.success', {
       user: `<@${targetId}>`,
-      link: inviteUrl ?? `<#${ctx.channel.id}>`,
+      link: inviteUrl,
     }));
   } catch {
     if (inviteUrl) {

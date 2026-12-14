@@ -74,6 +74,7 @@
   "invite.success": "تم إرسال الدعوة إلى {user}.",
   "invite.dm_sent": "قام {inviter} بدعوتك للانضمام إلى قناته الصوتية: {channel}",
   "invite.dm_failed": "تعذر إرسال رسالة خاصة إلى {user} — قد تكون رسائله الخاصة مغلقة. إليك الرابط بدلًا من ذلك: {link}",
+  "invite.no_create_permission": "تعذر إنشاء رابط دعوة لأن Voicey لا يملك صلاحية **Create Invite** هنا. تم ذكر {user} في القناة بدلًا من ذلك. يمكن لمسؤول السيرفر منح صلاحية **Create Invite** لدور Voicey من إعدادات السيرفر.",
   "delete.confirm": "تفاعل بـ {success} لتأكيد الحذف، أو {error} للإلغاء.",
   "delete.success": "تم حذف القناة. شكرًا لاستخدام Voicey!",
   "delete.cancelled": "تم إلغاء الحذف.",

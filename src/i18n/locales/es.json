@@ -74,6 +74,7 @@
   "invite.success": "Invitación enviada a {user}.",
   "invite.dm_sent": "{inviter} te invitó a unirte a su canal de voz: {channel}",
   "invite.dm_failed": "No se pudo enviar un DM a {user} — sus mensajes directos pueden estar cerrados. Aquí tienes el enlace: {link}",
+  "invite.no_create_permission": "No pude crear un enlace de invitación porque Voicey no tiene **Create Invite** aquí. En su lugar se mencionó a {user} en el canal. Un administrador del servidor puede conceder **Create Invite** al rol de Voicey en los ajustes del servidor.",
   "delete.confirm": "Reacciona con {success} para confirmar la eliminación o {error} para cancelar.",
   "delete.success": "Canal eliminado. ¡Gracias por usar Voicey!",
   "delete.cancelled": "Eliminación cancelada.",

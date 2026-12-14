@@ -74,6 +74,7 @@
   "invite.success": "Invitation envoyée à {user}.",
   "invite.dm_sent": "{inviter} t'a invité à rejoindre son salon vocal : {channel}",
   "invite.dm_failed": "Impossible d'envoyer un message privé à {user} — ses messages privés sont peut-être désactivés. Voici le lien à la place : {link}",
+  "invite.no_create_permission": "Je n'ai pas pu créer de lien d'invitation car Voicey n'a pas **Create Invite** ici. {user} a été mentionné dans le canal à la place. Un admin du serveur peut accorder **Create Invite** au rôle de Voicey dans les paramètres du serveur.",
   "delete.confirm": "Réagis avec {success} pour confirmer la suppression ou {error} pour annuler.",
   "delete.success": "Salon supprimé. Merci d'utiliser Voicey !",
   "delete.cancelled": "Suppression annulée.",

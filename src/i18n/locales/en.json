@@ -74,6 +74,7 @@
   "invite.success": "Invite sent to {user}.",
   "invite.dm_sent": "{inviter} invited you to join their voice channel: {channel}",
   "invite.dm_failed": "Couldn't DM {user} — their DMs may be closed. Here's the link instead: {link}",
+  "invite.no_create_permission": "I couldn't create an invite link because Voicey doesn't have **Create Invite** here. {user} was mentioned in the channel instead. A server admin can grant **Create Invite** to Voicey's role in the server settings.",
   "delete.confirm": "React with {success} to confirm deletion, or {error} to cancel.",
   "delete.success": "Channel deleted. Thanks for using Voicey!",
   "delete.cancelled": "Delete cancelled.",
