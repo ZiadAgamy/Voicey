@@ -1095,14 +1095,21 @@
         }
 
         resetCard.append(button);
-        button.addEventListener('click', () => {
+        button.addEventListener('click', async () => {
+          // The server may have been renamed since this page loaded, so read the
+          // current name before asking the admin to type it.
+          let serverName = g.name;
+          try {
+            const fresh = await api(`/guilds/${g.id}`);
+            if (fresh && fresh.name) serverName = fresh.name;
+          } catch (e) { fail(e); return; }
           resetCard.textContent = '';
-          const typed = h('input', { class: 'input', id: 'xp-reset-word', placeholder: 'Type RESET to confirm', autocomplete: 'off' });
+          const typed = h('input', { class: 'input', id: 'xp-reset-word', placeholder: serverName, autocomplete: 'off' });
           const confirm = h('button', { class: 'btn btn-danger', type: 'button', disabled: true }, 'Delete voice XP for good');
           const cancel = h('button', { class: 'btn', type: 'button' }, 'Cancel');
 
           typed.addEventListener('input', () => {
-            confirm.disabled = typed.value.trim().toUpperCase() !== 'RESET';
+            confirm.disabled = typed.value.trim() !== serverName;
           });
 
           cancel.addEventListener('click', () => drawReset());
@@ -1110,18 +1117,21 @@
           confirm.addEventListener('click', async () => {
             confirm.disabled = true;
             try {
-              const res = await api(`/guilds/${g.id}/xp/reset`, { method: 'POST', body: {} });
+              const res = await api(`/guilds/${g.id}/xp/reset`, { method: 'POST', body: { confirm: typed.value } });
               const removed = res.removed || {};
               toast(`Voice XP reset: ${removed.members || 0} member(s) and ${removed.xp || 0} XP removed`);
               data = await api(`/guilds/${g.id}/xp`);
               drawBoard(data.leaderboard);
               drawReset();
-            } catch (e) { fail(e); confirm.disabled = false; }
+            } catch (e) { fail(e); drawReset(); }
           });
 
           resetCard.append(
             h('p', { class: 'sub' }, `This deletes ${stats.members} member${stats.members === 1 ? '' : 's'} with a total of ${stats.xp} XP${stats.openSessions ? ` and closes ${stats.openSessions} open session${stats.openSessions === 1 ? '' : 's'}` : ''} in this server. Levels go back to zero. This cannot be undone.`),
-            h('div', { class: 'field' }, h('label', { for: 'xp-reset-word' }, 'Type RESET to confirm'), typed),
+            h('div', { class: 'field' },
+              h('label', { for: 'xp-reset-word' }, 'Type the server name to confirm'),
+              h('span', { class: 'hint' }, `The server is called ${serverName}. Type it exactly, then the button unlocks.`),
+              typed),
             h('div', { class: 'actions' }, confirm, cancel),
           );
         });

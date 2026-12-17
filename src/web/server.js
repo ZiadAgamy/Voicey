@@ -33,6 +33,7 @@ import {
 } from '../db/index.js';
 import { COMMAND_CATEGORIES, getCommandMeta } from '../services/commandRegistry.js';
 import { getVoiceXpLeaderboard } from '../services/voiceXp.js';
+import { currentGuildName } from './guildName.js';
 import { availableLocales, hasLocale } from '../i18n/index.js';
 import { getGuildVoiceStates } from '../services/voiceState.js';
 import { postSetupDashboard } from '../services/dashboard.js';
@@ -828,8 +829,19 @@ export function startWebDashboard(client) {
   });
 
   // Destroys one server's voice XP. Settings are left alone.
-  api.post('/guilds/:guildId/xp/reset', requireGuild, requireBotInGuild, (req, res) => {
+  api.post('/guilds/:guildId/xp/reset', requireGuild, requireBotInGuild, async (req, res) => {
     const guildId = req.params.guildId;
+    // The admin has to type the server's name. Compare it with the name the
+    // server has right now, not a copy the dashboard loaded earlier: a rename
+    // between opening the page and clicking would otherwise confirm the wrong name.
+    const currentName = await currentGuildName(req.botGuild);
+    const typed = typeof req.body?.confirm === 'string' ? req.body.confirm.trim() : '';
+    if (!typed || typed !== currentName) {
+      return res.status(400).json({
+        error: `Type the server name exactly to confirm. This server is called ${currentName}.`,
+        guildName: currentName,
+      });
+    }
     const removed = resetVoiceXp(guildId);
     console.log(
       `[Voicey] Voice XP reset for ${guildId}: ${removed.members} member(s), ${removed.xp} XP, ${removed.openSessions} open session(s).`,
