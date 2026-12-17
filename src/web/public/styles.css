@@ -177,7 +177,19 @@ a { color: inherit; }
 .empty { text-align: center; padding: 44px 20px; background: var(--panel-dark); border: 1px dashed var(--line); border-radius: var(--radius); }
 .empty > i { font-size: 44px; opacity: 0.9; }
 .empty h3 { margin: 10px 0 6px; font-size: 18px; }
-.empty p { margin: 0 auto 18px; max-width: 420px; color: var(--muted); }
+.empty p,
+.empty p.sub,
+.card .empty p {
+  /* The empty state's caption is capped at 420px, so it must be centred with
+     auto margins. `.card .sub` was overriding this with `margin: 0 0 18px`,
+     which left the capped block flush left inside a wider empty box: the caption
+     read off-centre by exactly half the leftover width. */
+  margin: 0 auto 18px;
+  max-width: 420px;
+  color: var(--muted);
+  text-align: center;
+  text-wrap: balance;
+}
 
 /* ---------- forms ---------- */
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 20px; }
@@ -574,3 +586,28 @@ dialog[open]::backdrop { animation: fade var(--dur) var(--ease); }
 :root[data-theme='blue'] .sidebar,
 :root[data-theme='blue'] .main { backdrop-filter: blur(8px); }
 :root[data-theme='blue'] .sb-head .bot-logo { background: rgba(255, 255, 255, 0.18); }
+
+/* Voice XP: role exclusion list */
+.roles {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 8px 10px;
+  margin: 8px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.checkrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.checkrow input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: #4641d9;
+}

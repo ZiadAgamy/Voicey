@@ -354,3 +354,241 @@ export function resetGuildCommandRules(guildId) {
   db.prepare('DELETE FROM command_rules WHERE guild_id = ?').run(guildId);
   db.prepare('DELETE FROM command_access WHERE guild_id = ?').run(guildId);
 }
+
+// ---------------------------------------------------------------------------
+// Voice XP (additive: existing installs keep working untouched, feature is off
+// by default for every guild until it is enabled in that guild)
+// ---------------------------------------------------------------------------
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS voice_xp_settings (
+  guild_id      TEXT PRIMARY KEY,
+  enabled       INTEGER NOT NULL DEFAULT 0,
+  xp_per_minute REAL NOT NULL DEFAULT 1,
+  updated_at    INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+CREATE TABLE IF NOT EXISTS voice_xp_totals (
+  guild_id   TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  seconds    INTEGER NOT NULL DEFAULT 0,
+  xp         INTEGER NOT NULL DEFAULT 0,
+  level      INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  PRIMARY KEY (guild_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS voice_xp_sessions (
+  guild_id     TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  channel_id   TEXT NOT NULL,
+  started_at   INTEGER NOT NULL,
+  last_tick_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_voice_xp_totals_guild ON voice_xp_totals(guild_id, xp DESC);
+`);
+
+// Roles whose members never earn voice XP. Empty by default for every server.
+db.exec(`
+CREATE TABLE IF NOT EXISTS voice_xp_excluded_roles (
+  guild_id TEXT NOT NULL,
+  role_id  TEXT NOT NULL,
+  PRIMARY KEY (guild_id, role_id)
+);
+`);
+
+// Additive columns for the level-up announcement: databases created before the
+// feature predate them, so they are added in place instead of recreated.
+for (const [name, ddl] of [
+  ['levelup_enabled', 'levelup_enabled INTEGER NOT NULL DEFAULT 0'],
+  ['levelup_message', 'levelup_message TEXT'],
+]) {
+  try {
+    const columns = db.prepare('PRAGMA table_info(voice_xp_settings)').all().map((c) => c.name);
+    if (!columns.includes(name)) db.exec(`ALTER TABLE voice_xp_settings ADD COLUMN ${ddl}`);
+  } catch (err) {
+    console.error('[Voicey] Could not add voice_xp_settings column', name, err?.message ?? err);
+  }
+}
+
+export function voiceXpExcludedRoles(guildId) {
+  return db
+    .prepare('SELECT role_id FROM voice_xp_excluded_roles WHERE guild_id = ? ORDER BY role_id')
+    .all(String(guildId))
+    .map((row) => String(row.role_id));
+}
+
+export function setVoiceXpExcludedRoles(guildId, roleIds) {
+  const clean = [...new Set((roleIds ?? []).map((id) => String(id)).filter(Boolean))].slice(0, 50);
+  db.prepare('DELETE FROM voice_xp_excluded_roles WHERE guild_id = ?').run(String(guildId));
+  const insert = db.prepare('INSERT OR IGNORE INTO voice_xp_excluded_roles (guild_id, role_id) VALUES (?, ?)');
+  for (const roleId of clean) insert.run(String(guildId), roleId);
+  return voiceXpExcludedRoles(guildId);
+}
+
+// What a reset would destroy, so the dashboard can name it before asking.
+export function voiceXpStats(guildId) {
+  const row = db
+    .prepare(
+      'SELECT COUNT(*) AS members, COALESCE(SUM(xp), 0) AS xp, COALESCE(SUM(seconds), 0) AS seconds FROM voice_xp_totals WHERE guild_id = ?',
+    )
+    .get(String(guildId));
+  const sessions = db
+    .prepare('SELECT COUNT(*) AS open FROM voice_xp_sessions WHERE guild_id = ?')
+    .get(String(guildId));
+
+  return {
+    members: Number(row?.members ?? 0),
+    xp: Number(row?.xp ?? 0),
+    seconds: Number(row?.seconds ?? 0),
+    openSessions: Number(sessions?.open ?? 0),
+  };
+}
+
+/**
+ * Wipes one server's voice XP: totals, levels and open sessions. Settings are
+ * untouched (rate, on/off, level-up text, excluded roles all stay as they are).
+ */
+export function resetVoiceXp(guildId) {
+  const before = voiceXpStats(guildId);
+  db.prepare('DELETE FROM voice_xp_sessions WHERE guild_id = ?').run(String(guildId));
+  db.prepare('DELETE FROM voice_xp_totals WHERE guild_id = ?').run(String(guildId));
+  return before;
+}
+
+export function getVoiceXpSettings(guildId) {
+  const row = db
+    .prepare(
+      'SELECT guild_id, enabled, xp_per_minute, levelup_enabled, levelup_message FROM voice_xp_settings WHERE guild_id = ?',
+    )
+    .get(String(guildId));
+
+  return (
+    row ?? {
+      guild_id: String(guildId),
+      enabled: 0,
+      xp_per_minute: 1,
+      levelup_enabled: 0,
+      levelup_message: null,
+    }
+  );
+}
+
+export function setVoiceXpSettings(guildId, { enabled, xpPerMinute, levelupEnabled, levelupMessage } = {}) {
+  const current = getVoiceXpSettings(guildId);
+  const nextEnabled = enabled === undefined ? current.enabled : enabled ? 1 : 0;
+  const nextRate =
+    xpPerMinute === undefined || xpPerMinute === null
+      ? current.xp_per_minute
+      : Math.max(0, Math.min(10, Number(xpPerMinute)));
+  const nextLevelUp =
+    levelupEnabled === undefined ? current.levelup_enabled : levelupEnabled ? 1 : 0;
+  const nextMessage =
+    levelupMessage === undefined
+      ? current.levelup_message
+      : levelupMessage === null || String(levelupMessage).trim() === ''
+        ? null
+        : String(levelupMessage).trim().slice(0, 300);
+
+  db.prepare(
+    `INSERT INTO voice_xp_settings (guild_id, enabled, xp_per_minute, levelup_enabled, levelup_message, updated_at)
+     VALUES (?, ?, ?, ?, ?, unixepoch())
+     ON CONFLICT(guild_id) DO UPDATE SET
+       enabled = excluded.enabled,
+       xp_per_minute = excluded.xp_per_minute,
+       levelup_enabled = excluded.levelup_enabled,
+       levelup_message = excluded.levelup_message,
+       updated_at = excluded.updated_at`,
+  ).run(String(guildId), nextEnabled, nextRate, nextLevelUp, nextMessage);
+
+  return getVoiceXpSettings(guildId);
+}
+
+export function voiceXpAddSeconds(guildId, userId, seconds, xpPerMinute) {
+  const add = Math.max(0, Math.round(seconds));
+  if (!add) return voiceXpGet(guildId, userId);
+
+  db.prepare(
+    `INSERT INTO voice_xp_totals (guild_id, user_id, seconds, xp, level, updated_at)
+     VALUES (?, ?, ?, 0, 0, unixepoch())
+     ON CONFLICT(guild_id, user_id) DO UPDATE SET
+       seconds = seconds + excluded.seconds,
+       updated_at = excluded.updated_at`,
+  ).run(String(guildId), String(userId), add);
+
+  const row = voiceXpGet(guildId, userId);
+  const xp = Math.floor((row.seconds / 60) * Math.max(0, Number(xpPerMinute) || 0));
+  const level = Math.floor(Math.sqrt(xp / 50));
+  db.prepare('UPDATE voice_xp_totals SET xp = ?, level = ? WHERE guild_id = ? AND user_id = ?').run(
+    xp,
+    level,
+    String(guildId),
+    String(userId),
+  );
+  return voiceXpGet(guildId, userId);
+}
+
+export function voiceXpGet(guildId, userId) {
+  return (
+    db
+      .prepare('SELECT guild_id, user_id, seconds, xp, level FROM voice_xp_totals WHERE guild_id = ? AND user_id = ?')
+      .get(String(guildId), String(userId)) ?? { guild_id: String(guildId), user_id: String(userId), seconds: 0, xp: 0, level: 0 }
+  );
+}
+
+export function voiceXpTop(guildId, limit = 10) {
+  return db
+    .prepare('SELECT user_id, seconds, xp, level FROM voice_xp_totals WHERE guild_id = ? ORDER BY seconds DESC, user_id ASC LIMIT ?')
+    .all(String(guildId), Math.max(1, Math.min(50, Number(limit) || 10)));
+}
+
+export function voiceXpRankOf(guildId, userId) {
+  const row = voiceXpGet(guildId, userId);
+  const ahead = db
+    .prepare('SELECT COUNT(*) AS c FROM voice_xp_totals WHERE guild_id = ? AND (xp > ? OR (xp = ? AND seconds > ?))')
+    .get(String(guildId), row.xp, row.xp, row.seconds);
+  return Number(ahead?.c ?? 0) + 1;
+}
+
+export function voiceXpSessionUpsert(guildId, userId, channelId, now) {
+  db.prepare(
+    `INSERT INTO voice_xp_sessions (guild_id, user_id, channel_id, started_at, last_tick_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(guild_id, user_id) DO UPDATE SET
+       channel_id = excluded.channel_id`,
+  ).run(String(guildId), String(userId), String(channelId), now, now);
+}
+
+export function voiceXpSessionSetTick(guildId, userId, now) {
+  db.prepare('UPDATE voice_xp_sessions SET last_tick_at = ? WHERE guild_id = ? AND user_id = ?').run(
+    now,
+    String(guildId),
+    String(userId),
+  );
+}
+
+export function voiceXpSessionDelete(guildId, userId) {
+  db.prepare('DELETE FROM voice_xp_sessions WHERE guild_id = ? AND user_id = ?').run(String(guildId), String(userId));
+}
+
+// A member with an open session is inside that room even if the voice cache has
+// not caught up yet, so the empty-room sweeper must treat the room as occupied.
+export function hasVoiceXpSessionInChannel(channelId) {
+  if (!channelId) return false;
+  const row = db
+    .prepare('SELECT 1 AS hit FROM voice_xp_sessions WHERE channel_id = ? LIMIT 1')
+    .get(String(channelId));
+  return Boolean(row);
+}
+
+export function voiceXpSessions() {
+  return db.prepare('SELECT guild_id, user_id, channel_id, started_at, last_tick_at FROM voice_xp_sessions').all();
+}
+
+export function voiceXpSessionsClear() {
+  const before = db.prepare('SELECT COUNT(*) AS c FROM voice_xp_sessions').get();
+  db.prepare('DELETE FROM voice_xp_sessions').run();
+  return Number(before?.c ?? 0);
+}

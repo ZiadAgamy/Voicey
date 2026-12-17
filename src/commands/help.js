@@ -27,6 +27,7 @@ export default {
         { name: t(locale, 'help.field_setup'), value: visibleLines(t(locale, 'help.field_setup_value', { prefix }), gid, prefix) || '—' },
         { name: t(locale, 'help.field_control'), value: visibleLines(t(locale, 'help.field_control_value', { prefix }), gid, prefix) || '—' },
         { name: t(locale, 'help.field_info'), value: visibleLines(t(locale, 'help.field_info_value', { prefix }), gid, prefix) || '—' },
+        { name: t(locale, 'help.field_xp'), value: visibleLines(t(locale, 'help.field_xp_value', { prefix }), gid, prefix) || '—' },
       )
       .setColor(0x4641d9)
       .setFooter({ text: t(locale, 'help.footer', { prefix }) });

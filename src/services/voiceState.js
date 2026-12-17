@@ -88,6 +88,20 @@ export function isUserInChannel(guildId, userId, channelId) {
   return getUserVoiceChannelId(guildId, userId) === channelId;
 }
 
+// Every member the cache knows is inside a voice channel, as flat rows. Used to
+// reconcile counting: a member sitting in a room with no session (because a
+// role change or a missed event stopped it) starts earning again on the next
+// tick instead of waiting for another voice event.
+export function voiceStateSnapshot() {
+  const rows = [];
+  for (const [guildId, map] of voiceStates) {
+    for (const [userId, state] of map) {
+      if (state?.channelId) rows.push({ guildId, userId, channelId: state.channelId });
+    }
+  }
+  return rows;
+}
+
 export function hasGuildState(guildId) {
   return voiceStates.has(String(guildId));
 }

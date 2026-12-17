@@ -15,6 +15,7 @@ import {
   setGuildCategory,
   setTempChannelEmptySince,
   tempChannelsForGuild,
+  hasVoiceXpSessionInChannel,
 } from '../db/index.js';
 
 import { t } from '../i18n/index.js';
@@ -304,13 +305,21 @@ async function createChannelForUser(
   );
 
   if (existing) {
-    const existingChannel =
-      client.channels.get(existing.channel_id) ??
-      (await client.channels
-        .fetch(existing.channel_id)
-        .catch(() => null));
+    const looked = await lookUpChannel(client, existing.channel_id);
 
-    if (existingChannel) {
+    if (looked.transient) {
+      // Could not confirm the room is gone: keep its record rather than
+      // orphaning a room the member may still be sitting in.
+      console.warn(
+        `[Voicey] Could not check the existing temp channel ${existing.channel_id} (${describeError(looked.error)}); keeping it.`,
+      );
+
+      await moveMember(guild, userId, existing.channel_id);
+
+      return;
+    }
+
+    if (looked.channel) {
       await moveMember(
         guild,
         userId,
@@ -432,6 +441,30 @@ async function createChannelForUser(
   }, NEW_CHANNEL_GRACE_MS + 2_000).unref?.();
 }
 
+// Distinguishes "the room is gone" from "the lookup failed", so a transient
+// API error never deletes the record of a room that still exists.
+async function lookUpChannel(client, channelId) {
+  const cached = client.channels.get(channelId);
+
+  if (cached) return { channel: cached, transient: false, error: null };
+
+  try {
+    const channel = await client.channels.fetch(channelId);
+
+    return { channel: channel ?? null, transient: false, error: null };
+  } catch (err) {
+    const code = String(err?.code ?? err?.statusCode ?? err?.status ?? '');
+    const message = String(err?.message ?? '').toLowerCase();
+    const gone =
+      code === '10003' ||
+      code === '404' ||
+      message.includes('unknown channel') ||
+      message.includes('not found');
+
+    return { channel: null, transient: !gone, error: err };
+  }
+}
+
 export async function sweepEmptyChannels(
   client,
   guild,
@@ -446,11 +479,19 @@ export async function sweepEmptyChannels(
   for (const row of tempChannelsForGuild(
     guild.id,
   )) {
-    const channel =
-      client.channels.get(row.channel_id) ??
-      (await client.channels
-        .fetch(row.channel_id)
-        .catch(() => null));
+    const looked = await lookUpChannel(client, row.channel_id);
+
+    if (looked.transient) {
+      // A failed lookup is not proof the room is gone. Deleting the row here
+      // would leave a live room untracked, and time spent in it would never be
+      // counted. Skip this row and try again on the next sweep.
+      console.warn(
+        `[Voicey] Could not check temp channel ${row.channel_id} (${describeError(looked.error)}); keeping its record.`,
+      );
+      continue;
+    }
+
+    const channel = looked.channel;
 
     if (!channel) {
       deleteTempChannel(row.channel_id);
@@ -470,6 +511,10 @@ export async function sweepEmptyChannels(
       memberCount === 0 &&
       getUserVoiceChannelId(guild.id, row.owner_id) === row.channel_id
     ) {
+      memberCount = 1;
+    }
+
+    if (memberCount === 0 && hasVoiceXpSessionInChannel(row.channel_id)) {
       memberCount = 1;
     }
 

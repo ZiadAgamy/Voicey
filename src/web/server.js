@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ChannelType } from '@fluxerjs/core';
@@ -23,8 +24,15 @@ import {
   getGuildCommandRules,
   setCommandRule,
   resetGuildCommandRules,
+  getVoiceXpSettings,
+  setVoiceXpSettings,
+  voiceXpExcludedRoles,
+  setVoiceXpExcludedRoles,
+  voiceXpStats,
+  resetVoiceXp,
 } from '../db/index.js';
 import { COMMAND_CATEGORIES, getCommandMeta } from '../services/commandRegistry.js';
+import { getVoiceXpLeaderboard } from '../services/voiceXp.js';
 import { availableLocales, hasLocale } from '../i18n/index.js';
 import { getGuildVoiceStates } from '../services/voiceState.js';
 import { postSetupDashboard } from '../services/dashboard.js';
@@ -107,6 +115,33 @@ function rateLimiter({ windowMs, max }) {
 // ---------------------------------------------------------------------------
 // server
 // ---------------------------------------------------------------------------
+
+// The bot's user cache only holds members it has already seen, so leaderboard
+// names are resolved from the API once per user and kept in memory.
+const usernameCache = new Map();
+
+async function resolveUsername(userId, client) {
+  const cached = client?.users?.get?.(userId) ?? client?.users?.cache?.get?.(userId) ?? null;
+  if (cached?.username) return cached.username;
+  if (usernameCache.has(userId)) return usernameCache.get(userId);
+
+  const apiBase = process.env.FLUXER_API_BASE;
+  const token = process.env.FLUXER_BOT_TOKEN;
+  if (!apiBase || !token) return null;
+
+  try {
+    const res = await fetch(`${apiBase}/v1/users/${userId}`, {
+      headers: { Authorization: `Bot ${token}` },
+    });
+    if (!res.ok) return null;
+    const user = await res.json();
+    const name = user?.global_name || user?.username || null;
+    if (name) usernameCache.set(userId, name);
+    return name;
+  } catch {
+    return null;
+  }
+}
 
 export function startWebDashboard(client) {
   if (String(process.env.DASHBOARD_ENABLED ?? '').toLowerCase() !== 'true') return null;
@@ -752,6 +787,102 @@ export function startWebDashboard(client) {
     };
   }
 
+  // ---------------------------------------------------------------- voice xp
+
+  api.get('/guilds/:guildId/roles', requireGuild, requireBotInGuild, async (req, res) => {
+    try {
+      const roles = await req.botGuild.fetchRoles();
+      const list = (Array.isArray(roles) ? roles : [...(roles?.values?.() ?? [])])
+        .map((role) => ({ id: String(role.id), name: role.name ?? String(role.id), position: Number(role.position ?? 0) }))
+        .filter((role) => role.name !== '@everyone')
+        .sort((a, b) => b.position - a.position);
+      res.json({ roles: list });
+    } catch (err) {
+      console.error('[Voicey] Dashboard roles read failed:', err?.message ?? err);
+      res.status(502).json({ error: 'Could not read this server’s roles from Fluxer.' });
+    }
+  });
+
+  api.get('/guilds/:guildId/xp', requireGuild, requireBotInGuild, async (req, res) => {
+    const guildId = req.params.guildId;
+    const settings = getVoiceXpSettings(guildId);
+    const leaderboard = await Promise.all(
+      getVoiceXpLeaderboard(guildId, 10).map(async (row) => ({
+        userId: row.user_id,
+        username: await resolveUsername(row.user_id, client),
+        level: row.level,
+        xp: row.xp,
+        seconds: row.seconds,
+        position: row.position,
+      })),
+    );
+    res.json({
+      enabled: Boolean(settings.enabled),
+      xpPerMinute: settings.xp_per_minute,
+      levelupEnabled: Boolean(settings.levelup_enabled),
+      levelupMessage: settings.levelup_message ?? '',
+      excludedRoles: voiceXpExcludedRoles(guildId),
+      stats: voiceXpStats(guildId),
+      leaderboard,
+    });
+  });
+
+  // Destroys one server's voice XP. Settings are left alone.
+  api.post('/guilds/:guildId/xp/reset', requireGuild, requireBotInGuild, (req, res) => {
+    const guildId = req.params.guildId;
+    const removed = resetVoiceXp(guildId);
+    console.log(
+      `[Voicey] Voice XP reset for ${guildId}: ${removed.members} member(s), ${removed.xp} XP, ${removed.openSessions} open session(s).`,
+    );
+    res.json({ ok: true, removed });
+  });
+
+  api.post('/guilds/:guildId/xp', requireGuild, requireBotInGuild, (req, res) => {
+    const guildId = req.params.guildId;
+    const body = req.body ?? {};
+    const patch = {};
+
+    if (typeof body.enabled === 'boolean') patch.enabled = body.enabled;
+    if (typeof body.levelupEnabled === 'boolean') patch.levelupEnabled = body.levelupEnabled;
+    if (Array.isArray(body.excludedRoles)) {
+      if (body.excludedRoles.length > 50) {
+        return res.status(400).json({ error: 'Too many excluded roles.' });
+      }
+      patch.excludedRoles = body.excludedRoles.map((id) => String(id)).filter(Boolean);
+    }
+    if (body.levelupMessage !== undefined) {
+      if (body.levelupMessage !== null && typeof body.levelupMessage !== 'string') {
+        return res.status(400).json({ error: 'The level-up text must be text.' });
+      }
+      if (typeof body.levelupMessage === 'string' && body.levelupMessage.length > 300) {
+        return res.status(400).json({ error: 'The level-up text must be 300 characters or fewer.' });
+      }
+      patch.levelupMessage = body.levelupMessage;
+    }
+    if (body.xpPerMinute !== undefined) {
+      const rate = Number(body.xpPerMinute);
+      if (!Number.isFinite(rate) || rate < 0 || rate > 10) {
+        return res.status(400).json({ error: 'XP per minute must be between 0 and 10.' });
+      }
+      patch.xpPerMinute = rate;
+    }
+    if (!Object.keys(patch).length) {
+      return res.status(400).json({ error: 'Nothing to change.' });
+    }
+
+    const settings = setVoiceXpSettings(guildId, patch);
+    const excludedRoles =
+      patch.excludedRoles === undefined ? voiceXpExcludedRoles(guildId) : setVoiceXpExcludedRoles(guildId, patch.excludedRoles);
+    res.json({
+      ok: true,
+      enabled: Boolean(settings.enabled),
+      xpPerMinute: settings.xp_per_minute,
+      levelupEnabled: Boolean(settings.levelup_enabled),
+      levelupMessage: settings.levelup_message ?? '',
+      excludedRoles,
+    });
+  });
+
   api.get('/guilds/:guildId/profile', requireGuild, requireBotInGuild, async (req, res) => {
     try {
       res.json(await readBotProfile(req.botGuild));
@@ -809,7 +940,28 @@ export function startWebDashboard(client) {
 
   // ---------- static frontend ----------
 
-  app.use(express.static(PUBLIC_DIR, { extensions: ['html'], maxAge: '5m' }));
+  // A missing card must answer 404, not fall through to the SPA shell: a broken
+  // embed that returns 200 with HTML looks fine to every check but the reader.
+  app.use('/cards', (req, res, next) => {
+    const name = path.basename(req.path);
+    const file = path.join(PUBLIC_DIR, 'cards', name);
+    if (!/^[a-z0-9._-]+\.png$/i.test(name) || !existsSync(file)) {
+      return res.status(404).type('text/plain').send('Card not found');
+    }
+    return next();
+  });
+
+  app.use(
+    express.static(PUBLIC_DIR, {
+      extensions: ['html'],
+      maxAge: '5m',
+      // The dashboard is a single-page app: a cached app.js would keep showing
+      // an old UI for hours after a deploy, so html/js/css always revalidate.
+      setHeaders(res, filePath) {
+        if (/\.(html|js|css)$/i.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+      },
+    }),
+  );
   app.get('*', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
 
   const server = app.listen(port, () => {

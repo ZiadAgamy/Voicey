@@ -46,6 +46,16 @@ export const COMMAND_CATEGORIES = [
       { name: 'ping', base: 'everyone', description: 'Connection latency' },
     ],
   },
+  {
+    id: 'levels',
+    label: 'Voice XP',
+    icon: 'trophy',
+    commands: [
+      { name: 'rank', base: 'everyone', description: 'Your voice rank card' },
+      { name: 'leaderboard', base: 'everyone', description: 'Voice XP leaderboard' },
+      { name: 'xp', base: 'manage', description: 'Turn Voice XP on or off, set the XP rate' },
+    ],
+  },
 ];
 
 const BY_NAME = new Map(COMMAND_CATEGORIES.flatMap((c) => c.commands.map((cmd) => [cmd.name, cmd])));

@@ -1,6 +1,6 @@
 {
   "name": "voicey",
-  "version": "3.3.0",
+  "version": "3.8.0",
   "description": "Voicey — easy Temporary Voice Channel bot for Fluxer with prefix commands.",
   "type": "module",
   "main": "src/index.js",
@@ -13,7 +13,8 @@
     "node": ">=22.13.0"
   },
   "dependencies": {
-    "@fluxerjs/core": "^3.3.0",
+    "@fluxerjs/core": "^3.5.0",
+    "@napi-rs/canvas": "^1.2.1",
     "dotenv": "^16.6.1",
     "express": "^4.21.2"
   },

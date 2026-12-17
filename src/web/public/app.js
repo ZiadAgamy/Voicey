@@ -153,7 +153,7 @@
   // ---------------------------------------------------------------- routing
 
   function parseHash() {
-    const m = location.hash.match(/^#\/g\/(\d+)(?:\/(overview|setup|settings|profile|commands))?/);
+    const m = location.hash.match(/^#\/g\/(\d+)(?:\/(overview|setup|settings|profile|commands|xp))?/);
     state.guildId = m ? m[1] : null;
     state.tab = m?.[2] ?? 'overview';
   }
@@ -395,7 +395,7 @@
   function tabsBar() {
     const t = (id, label, icon) =>
       h('button', { class: 'tab', role: 'tab', 'aria-selected': String(state.tab === id), onclick: () => go(state.guildId, id) }, ico(icon, 'bold'), label);
-    const bar = h('div', { class: 'tabs', role: 'tablist' }, h('span', { class: 'tab-pill', 'aria-hidden': 'true' }), t('overview', 'Overview', 'waveform'), t('setup', 'Setup', 'magic-wand'), t('settings', 'Settings', 'gear-six'), t('profile', 'Profile', 'identification-card'), t('commands', 'Commands', 'terminal-window'));
+    const bar = h('div', { class: 'tabs', role: 'tablist' }, h('span', { class: 'tab-pill', 'aria-hidden': 'true' }), t('overview', 'Overview', 'waveform'), t('setup', 'Setup', 'magic-wand'), t('settings', 'Settings', 'gear-six'), t('profile', 'Profile', 'identification-card'), t('commands', 'Commands', 'terminal-window'), t('xp', 'Voice XP', 'trophy'));
     requestAnimationFrame(() => {
       const pill = bar.querySelector('.tab-pill'); const sel = bar.querySelector('.tab[aria-selected="true"]');
       if (!pill || !sel) return;
@@ -441,9 +441,10 @@
     if (state.tab === 'settings') body.append(settingsView(g, d));
     else if (state.tab === 'profile') profileView(body, g);
     else if (state.tab === 'commands') commandsView(body, g, d);
+    else if (state.tab === 'xp') xpView(body, g);
     else if (state.tab === 'setup') body.append(setupView(g, d));
     else overviewView(body, g, d);
-    if (state.tab === 'settings' || state.tab === 'setup' || state.tab === 'overview') staggerIn(body);
+    if (state.tab === 'settings' || state.tab === 'setup' || state.tab === 'overview' || state.tab === 'xp') staggerIn(body);
   }
 
   // ---------------------------------------------------------------- overview (live)
@@ -968,6 +969,169 @@
   }
 
   // ---------------------------------------------------------------- boot
+
+  // ---------------------------------------------------------------- voice xp
+
+  function fmtVoiceTime(seconds) {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    if (hours > 0) return `${hours}h ${minutes}m`;
+    if (minutes > 0) return `${minutes}m`;
+    return `${total}s`;
+  }
+
+  function xpView(body, g) {
+    const wrap = h('div', {});
+    body.append(wrap);
+    wrap.append(h('div', { class: 'skeleton' }));
+
+    (async () => {
+      let data;
+      try { data = await api(`/guilds/${g.id}/xp`); } catch (e) { fail(e); return; }
+      wrap.textContent = '';
+
+      const toggle = h('input', { type: 'checkbox', class: 'switch', id: 'xp-enabled', checked: data.enabled || null });
+      const rate = h('input', { class: 'input', id: 'xp-rate', type: 'number', min: '0', max: '10', step: '0.5', value: String(data.xpPerMinute) });
+      const levelUpToggle = h('input', { type: 'checkbox', class: 'switch', id: 'xp-levelup', checked: data.levelupEnabled || null });
+      const excluded = new Set((data.excludedRoles || []).map(String));
+      let roleList = [];
+      try { roleList = (await api(`/guilds/${g.id}/roles`)).roles || []; } catch (e) { roleList = []; }
+      const roleBoxes = h('div', { class: 'roles' },
+        roleList.length
+          ? roleList.map((role) => {
+              const box = h('input', { type: 'checkbox', value: role.id, checked: excluded.has(String(role.id)) || null });
+              box.dataset.roleId = role.id;
+              return h('label', { class: 'checkrow' }, box, h('span', {}, role.name));
+            })
+          : h('span', { class: 'hint' }, 'No roles could be read from Fluxer for this server.'));
+      const levelUpText = h('textarea', { class: 'input', id: 'xp-levelup-text', rows: '3', maxlength: '300', placeholder: 'Leave empty to use the default text for this server’s language' }, data.levelupMessage || '');
+      const save = h('button', { class: 'btn btn-primary', type: 'submit' }, ico('floppy-disk', 'bold'), 'Save changes');
+      const board = h('div', {});
+
+      const drawBoard = (rows) => {
+        board.textContent = '';
+        if (!rows || !rows.length) {
+          board.append(h('div', { class: 'empty' },
+            ico('hourglass', 'bold'),
+            h('h3', {}, 'No voice XP yet'),
+            h('p', { class: 'sub' }, 'Time only counts inside the temporary rooms Voicey creates.')));
+          return;
+        }
+        board.append(h('h2', {}, ico('trophy', 'bold'), 'Top members'));
+        rows.forEach((row, index) => {
+          const label = row.username || `Member ${String(row.userId).slice(-6)}`;
+          board.append(h('div', { class: 'row' },
+            h('div', { class: 'field' }, h('label', {}, `#${index + 1} · ${label}`)),
+            h('div', { class: 'field' }, h('span', { class: 'hint' },
+              `Level ${row.level} · ${row.xp} XP · ${fmtVoiceTime(row.seconds)} in voice`)),
+          ));
+        });
+      };
+
+      const form = h('form', { class: 'card', onsubmit: async (ev) => {
+        ev.preventDefault();
+        save.disabled = true;
+        try {
+          const res = await api(`/guilds/${g.id}/xp`, { method: 'POST', body: {
+            enabled: toggle.checked, xpPerMinute: Number(rate.value),
+            levelupEnabled: levelUpToggle.checked, levelupMessage: levelUpText.value.trim(),
+            excludedRoles: [...roleBoxes.querySelectorAll('input[type=checkbox]')]
+              .filter((box) => box.checked)
+              .map((box) => box.dataset.roleId),
+          } });
+          toast(res.enabled ? 'Voice XP is on for this server' : 'Voice XP is off for this server');
+          // Saving changes what the leaderboard shows (a new rate re-scores every
+          // row), so refetch instead of leaving a stale list on screen.
+          data = await api(`/guilds/${g.id}/xp`);
+          toggle.checked = Boolean(data.enabled);
+          rate.value = String(data.xpPerMinute);
+          levelUpToggle.checked = Boolean(data.levelupEnabled);
+          levelUpText.value = data.levelupMessage || '';
+          const nextExcluded = new Set((data.excludedRoles || []).map(String));
+          roleBoxes.querySelectorAll('input[type=checkbox]').forEach((box) => {
+            box.checked = nextExcluded.has(String(box.dataset.roleId));
+          });
+          drawBoard(data.leaderboard);
+        } catch (e) { fail(e); } finally { save.disabled = false; }
+      } },
+        h('h2', {}, ico('trophy', 'bold'), 'Voice XP'),
+        h('p', { class: 'sub' }, 'Off by default. When it is on, Voicey counts the time members spend in the temporary rooms it creates and turns it into XP and levels.'),
+        h('div', { class: 'row' },
+          h('div', { class: 'field' },
+            h('label', { for: 'xp-enabled' }, 'Count voice XP'), toggle,
+            h('span', { class: 'hint' }, 'Off means nothing is counted and no XP changes.')),
+          h('div', { class: 'field' },
+            h('label', { for: 'xp-rate' }, 'XP per minute'), rate,
+            h('span', { class: 'hint' }, '0 to 10. Level 1 starts at 50 XP.')),
+        ),
+        h('div', { class: 'row' },
+          h('div', { class: 'field' },
+            h('label', { for: 'xp-levelup' }, 'Announce level-ups'), levelUpToggle,
+            h('span', { class: 'hint' }, 'Off by default. When it is on, Voicey posts one message in the room when a member reaches a new level.')),
+        ),
+        h('div', { class: 'field' },
+          h('label', { for: 'xp-levelup-text' }, 'Level-up message'), levelUpText,
+          h('span', { class: 'hint' }, 'Editable text. Leave empty to use the default for this server’s language. Variables: {user} mention, {username}, {level}, {xp}, {rank}, {time}.')),
+        h('div', { class: 'field' },
+          h('label', {}, 'Roles that earn no voice XP'), roleBoxes,
+          h('span', { class: 'hint' }, 'Members holding any of these roles earn nothing while they hold it. Empty by default. Bots are always excluded.')),
+        h('div', { class: 'actions' }, save),
+      );
+
+      const resetCard = h('div', { class: 'card' });
+      const drawReset = () => {
+        resetCard.textContent = '';
+        const stats = data.stats || { members: 0, xp: 0, openSessions: 0 };
+        const button = h('button', { class: 'btn btn-danger', type: 'button' }, ico('trash', 'bold'), 'Reset voice XP');
+        resetCard.append(
+          h('h2', {}, ico('triangle-exclamation', 'bold'), 'Reset voice XP'),
+          h('p', { class: 'sub' }, 'Deletes every member’s voice XP and level in this server and closes any open session. Voice XP settings, the rate, level-up text and excluded roles are kept.'),
+        );
+
+        if (!stats.members) {
+          resetCard.append(h('p', { class: 'hint' }, 'There is no voice XP to reset in this server.'));
+          return;
+        }
+
+        resetCard.append(button);
+        button.addEventListener('click', () => {
+          resetCard.textContent = '';
+          const typed = h('input', { class: 'input', id: 'xp-reset-word', placeholder: 'Type RESET to confirm', autocomplete: 'off' });
+          const confirm = h('button', { class: 'btn btn-danger', type: 'button', disabled: true }, 'Delete voice XP for good');
+          const cancel = h('button', { class: 'btn', type: 'button' }, 'Cancel');
+
+          typed.addEventListener('input', () => {
+            confirm.disabled = typed.value.trim().toUpperCase() !== 'RESET';
+          });
+
+          cancel.addEventListener('click', () => drawReset());
+
+          confirm.addEventListener('click', async () => {
+            confirm.disabled = true;
+            try {
+              const res = await api(`/guilds/${g.id}/xp/reset`, { method: 'POST', body: {} });
+              const removed = res.removed || {};
+              toast(`Voice XP reset: ${removed.members || 0} member(s) and ${removed.xp || 0} XP removed`);
+              data = await api(`/guilds/${g.id}/xp`);
+              drawBoard(data.leaderboard);
+              drawReset();
+            } catch (e) { fail(e); confirm.disabled = false; }
+          });
+
+          resetCard.append(
+            h('p', { class: 'sub' }, `This deletes ${stats.members} member${stats.members === 1 ? '' : 's'} with a total of ${stats.xp} XP${stats.openSessions ? ` and closes ${stats.openSessions} open session${stats.openSessions === 1 ? '' : 's'}` : ''} in this server. Levels go back to zero. This cannot be undone.`),
+            h('div', { class: 'field' }, h('label', { for: 'xp-reset-word' }, 'Type RESET to confirm'), typed),
+            h('div', { class: 'actions' }, confirm, cancel),
+          );
+        });
+      };
+
+      wrap.append(form, resetCard, h('div', { class: 'card' }, board));
+      drawReset();
+      drawBoard(data.leaderboard);
+    })();
+  }
 
   function render() {
     if (!state.me) return renderLogin();
