@@ -9,8 +9,7 @@ import { sendGuildWelcome } from './services/welcome.js';
 import { clearWelcomeSent } from './db/index.js';
 import { startPresence, updatePresence } from './services/presence.js';
 import { initLogger } from './services/logger.js';
-import { startWebDashboard } from './web/server.js';
-import { startStatusReporter } from './services/statusReporter.js';
+import { startWebDashboard } from './web/server.js';;
 import { initVoiceXp, handleVoiceXpUpdate } from './services/voiceXp.js';
 
 const token = process.env.FLUXER_BOT_TOKEN;
@@ -76,9 +75,6 @@ async function boot() {
       dashboardStarted = true;
       startWebDashboard(next);
     }
-
-    // Optional heartbeat to the status page (enabled when STATUS_PUSH_URL and STATUS_PUSH_TOKEN are set).
-    startStatusReporter(next);
 
     // Clean up temp channels that went empty while Voicey was offline.
     setTimeout(() => {
