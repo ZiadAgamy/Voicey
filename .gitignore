@@ -1,0 +1,12 @@
+# Dependencies
+node_modules/
+
+# Local environment: holds the bot token and the FluxerList API key
+.env
+.env.*
+!.env.example
+
+# Logs and editor files
+*.log
+.DS_Store
+.vscode/
