@@ -77,6 +77,16 @@ FLUXER_API_BASE=https://api.fluxer.app/v1
 FLUXER_OAUTH_TOKEN_URL=https://api.fluxer.app/v1/oauth2/token
 ```
 
+### FluxerList server count (optional)
+
+Voicey can keep the server count on its FluxerList bot listing current instead of showing zero. Create an API key on FluxerList under **Dashboard -> Developer -> API**, then add it to `.env`:
+
+```bash
+FLUXERLIST_API_KEY=fl_your_key_here
+```
+
+The bot posts its guild count once it is online and then every 30 minutes, which stays inside FluxerList's limit of 12 updates an hour. Set `FLUXERLIST_BOT_ID` only if the listing is not the bot this token belongs to. Leave both blank and nothing is posted.
+
 In your server, run `!setup` (or `!setup-wizard` for a guided setup).
 
 ---
