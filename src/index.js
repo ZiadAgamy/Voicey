@@ -9,6 +9,7 @@ import { sendGuildWelcome } from './services/welcome.js';
 import { clearWelcomeSent } from './db/index.js';
 import { startPresence, updatePresence } from './services/presence.js';
 import { startFluxerListSync } from './services/fluxerlist.js';
+import { startFblSync } from './services/fblSync.js';
 import { initLogger } from './services/logger.js';
 import { startWebDashboard } from './web/server.js';;
 import { initVoiceXp, handleVoiceXpUpdate } from './services/voiceXp.js';
@@ -72,6 +73,9 @@ async function boot() {
 
     // Optional: keep the server count on the FluxerList listing accurate.
     startFluxerListSync(next);
+
+    // Optional: the same for the FBL listing.
+    startFblSync(next);
 
     // Optional web dashboard (enabled when DASHBOARD_ENABLED=true).
     // Only started once: rebuilding the client must not open a second listener.
