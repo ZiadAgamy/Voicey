@@ -44,6 +44,88 @@ function formatChannelName(template, displayName, memberCount = 1) {
 
 const creating = new Set();
 
+// A server can lose the Manage Channels permission Voicey needs to open a room:
+// its role gets edited, its category is made private, or it is invited again with
+// a smaller permission mask. The create call then comes back 403, and without a
+// word the member who joined just gets nothing. Say it in the join channel, once
+// per server every few minutes, and keep the log line short.
+const PERMISSION_NOTICE_INTERVAL_MS = 10 * 60_000;
+const permissionNotices = new Map();
+
+function isMissingPermissions(err) {
+  const code = String(err?.code ?? '');
+  const status = Number(err?.statusCode ?? err?.status ?? 0);
+  const message = String(err?.message ?? '').toLowerCase();
+
+  return (
+    code === 'MISSING_PERMISSIONS' ||
+    status === 403 ||
+    message.includes("don't have the permissions")
+  );
+}
+
+// Creating a channel needs Manage Channels in the parent category when a
+// parent is sent, and in the guild otherwise. Returns true when the answer
+// cannot be worked out from the cache, so the API still gets the last word.
+async function botCanCreateChannels(client, guild, parentId) {
+  const botId = client?.user?.id;
+  const botMember =
+    guild.members?.me ??
+    (botId ? await guild.fetchMember(botId).catch(() => null) : null);
+
+  if (!botMember?.permissions) return true;
+
+  if (parentId) {
+    const category =
+      client.channels.get(parentId) ??
+      (await client.channels.fetch(parentId).catch(() => null));
+
+    if (category) {
+      try {
+        const permissions =
+          typeof botMember.permissionsIn === 'function'
+            ? botMember.permissionsIn(category)
+            : botMember.permissions;
+
+        return permissions?.has(PermissionFlags.ManageChannels) === true;
+      } catch {
+        return true; // Could not work it out: let the API answer.
+      }
+    }
+  }
+
+  return botMember.permissions.has(PermissionFlags.ManageChannels) === true;
+}
+
+async function warnMissingCreatePermission(client, guild, settings) {
+  const now = Date.now();
+  const last = permissionNotices.get(guild.id) ?? 0;
+
+  if (now - last < PERMISSION_NOTICE_INTERVAL_MS) return;
+
+  permissionNotices.set(guild.id, now);
+
+  console.warn(
+    `[Voicey] Cannot create temp channels in ${guild.id} (${guild.name ?? 'unknown server'}): Manage Channels is missing in the configured category.`,
+  );
+
+  const joinChannel =
+    client.channels.get(settings.join_channel_id) ??
+    (await client.channels.fetch(settings.join_channel_id).catch(() => null));
+
+  await joinChannel
+    ?.send?.({
+      embeds: [
+        new EmbedBuilder()
+          .setDescription(
+            `${Emojis.error} I couldn't create a temporary voice channel: I'm missing the **Manage Channels** permission in this server's category. A server admin can fix it with \`${settings.prefix ?? '!'}check\`.`,
+          )
+          .setColor(0x4641d9),
+      ],
+    })
+    .catch(() => {});
+}
+
 export function describeError(err) {
   const parts = [
     err?.code,
@@ -345,20 +427,38 @@ async function createChannelForUser(
     settings,
   );
 
-  const channel = await createVoiceChannel(
-    guild,
-    {
-      type: ChannelType.GuildVoice,
-      name: formatChannelName(
-        settings.name_template ||
-          t(settings.language, 'setup.default_channel_name', { name: displayName }),
-        displayName,
-        1,
-      ),
-      userLimit: 0,
-    },
-    parentId,
-  );
+  if (!(await botCanCreateChannels(client, guild, parentId))) {
+    await warnMissingCreatePermission(client, guild, settings);
+    return;
+  }
+
+  let channel;
+
+  try {
+    channel = await createVoiceChannel(
+      guild,
+      {
+        type: ChannelType.GuildVoice,
+        name: formatChannelName(
+          settings.name_template ||
+            t(settings.language, 'setup.default_channel_name', { name: displayName }),
+          displayName,
+          1,
+        ),
+        userLimit: 0,
+      },
+      parentId,
+    );
+  } catch (err) {
+    // The cache can be a step behind a role edit, so the create can still be
+    // refused. Treat that the same way: a plain notice, not a stack trace.
+    if (isMissingPermissions(err)) {
+      await warnMissingCreatePermission(client, guild, settings);
+      return;
+    }
+
+    throw err;
+  }
 
   createTempChannel(
     channel.id,

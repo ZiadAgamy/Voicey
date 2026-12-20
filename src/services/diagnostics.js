@@ -14,7 +14,7 @@ const CHECKS = [
   ['Read Message History', PermissionFlags.ReadMessageHistory],
 ];
 
-export async function getBotPermissionChecks(guild, channel = null) {
+export async function getBotPermissionChecks(guild, channel = null, category = null) {
   const botMember =
     guild.members.me ??
     (await guild.fetchMember?.(guild.client?.user?.id).catch(() => null));
@@ -23,7 +23,7 @@ export async function getBotPermissionChecks(guild, channel = null) {
     return CHECKS.map(([name]) => ({ name, ok: false, reason: 'Bot member unavailable' }));
   }
 
-  return CHECKS.map(([name, flag]) => {
+  const checks = CHECKS.map(([name, flag]) => {
     try {
       const permissions = channel && typeof botMember.permissionsIn === 'function'
         ? botMember.permissionsIn(channel)
@@ -33,6 +33,27 @@ export async function getBotPermissionChecks(guild, channel = null) {
       return { name, ok: false };
     }
   });
+
+  // Creating a room needs Manage Channels in the parent category when a parent
+  // is sent, and in the guild otherwise. The channel-level checks above can all
+  // pass while room creation still fails, so check the place rooms are made.
+  let createOk = false;
+
+  try {
+    const permissions = category && typeof botMember.permissionsIn === 'function'
+      ? botMember.permissionsIn(category)
+      : botMember.permissions;
+    createOk = permissions?.has(PermissionFlags.ManageChannels) === true;
+  } catch {
+    createOk = false;
+  }
+
+  checks.push({
+    name: category ? 'Manage Channels (temp category)' : 'Manage Channels (server)',
+    ok: createOk,
+  });
+
+  return checks;
 }
 
 export async function diagnoseGuild(guild, client) {
@@ -47,7 +68,7 @@ export async function diagnoseGuild(guild, client) {
       (await client.channels.fetch(settings.category_id).catch(() => null))
     : null;
 
-  const permissionChecks = await getBotPermissionChecks(guild, joinChannel);
+  const permissionChecks = await getBotPermissionChecks(guild, joinChannel, category);
   const configured = Boolean(settings?.join_channel_id && settings?.category_id);
   const channels = tempChannelsForGuild(guild.id);
 

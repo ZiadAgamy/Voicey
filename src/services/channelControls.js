@@ -1,4 +1,4 @@
-import { OverwriteType, PermissionFlags } from '@fluxerjs/core';
+import { EmbedBuilder, OverwriteType, PermissionFlags } from '@fluxerjs/core';
 import { t } from '../i18n/index.js';
 import { Emojis } from '../config/emojis.js';
 import { askConfirm } from '../utils/confirm.js';
@@ -10,7 +10,7 @@ import {
   getMemberStatus,
   deleteTempChannel,
 } from '../db/index.js';
-import { buildErrorEmbed, buildSuccessEmbed, transferOwnership, moveMember } from './tempVoiceManager.js';
+import { buildErrorEmbed, buildSuccessEmbed, describeError, transferOwnership, moveMember } from './tempVoiceManager.js';
 import { isUserInChannel } from './voiceState.js';
 
 function isOwner(ctx) {
@@ -97,13 +97,30 @@ export async function trust(ctx, targetId) {
   if (!targetId) return reply(ctx, error(ctx, 'add.usage'));
   if (targetId === ctx.member.id) return reply(ctx, error(ctx, 'add.cannot_add_self'));
 
+  try {
+    await ctx.channel.permissionOverwrites.edit(targetId, {
+      type: OverwriteType.Member,
+      allow: [PermissionFlags.Connect, PermissionFlags.ViewChannel],
+    });
+  } catch (err) {
+    // Do not record a member as trusted when the overwrite never landed: the
+    // record would say they can join while the channel still refuses them.
+    console.error('[Voicey] Could not grant channel access:', describeError(err));
+
+    await reply(
+      ctx,
+      new EmbedBuilder()
+        .setDescription(
+          `${Emojis.error} I couldn't add <@${targetId}>: I need the **Manage Roles** permission in this channel.`,
+        )
+        .setColor(0x4641d9),
+    );
+
+    return;
+  }
+
   clearMemberStatus(ctx.channel.id, targetId);
   setMemberStatus(ctx.channel.id, targetId, 'trusted');
-
-  await ctx.channel.permissionOverwrites.edit(targetId, {
-    type: OverwriteType.Member,
-    allow: [PermissionFlags.Connect, PermissionFlags.ViewChannel],
-  });
 
   await reply(ctx, success(ctx, 'add.success', { user: `<@${targetId}>` }));
 }
