@@ -1,6 +1,6 @@
 {
   "name": "voicey",
-  "version": "3.8.1",
+  "version": "3.9.0",
   "description": "Voicey — easy Temporary Voice Channel bot for Fluxer with prefix commands.",
   "type": "module",
   "main": "src/index.js",
